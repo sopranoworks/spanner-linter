@@ -3,9 +3,10 @@ grammar SpannerSQL;
 sql_script: (statement (';')?)* EOF;
 
 statement
-    : with_clause? (
-        select_statement
-      | insert_statement
+    : query_expression
+    | graph_query_statement
+    | with_clause? (
+        insert_statement
       | update_statement
       | delete_statement
       | call_statement
@@ -22,8 +23,10 @@ select_statement
     : query_expression
     ;
 
+graph_query_statement: with_clause? GRAPH identifier gql_query;
+
 query_expression
-    : query_primary ( (UNION | INTERSECT | EXCEPT) (ALL | DISTINCT)? query_primary )*
+    : with_clause? query_primary ( (UNION | INTERSECT | EXCEPT) (ALL | DISTINCT)? query_primary )*
       (ORDER BY order_by_clause)? (LIMIT limit_clause)?
     ;
 
@@ -76,22 +79,30 @@ from_item: table_source (AS identifier)? (join_clause)*;
 table_source
     : table_name
     | graph_table_operator
+    | UNNEST '(' expression ')'
     | '(' select_statement ')'
     ;
 
 graph_table_operator: GRAPH_TABLE '(' identifier ',' gql_query ')';
 
-gql_query: gql_clause+;
+gql_query: gql_clause ( (NEXT)? gql_clause )*;
 gql_clause
-    : MATCH gql_pattern_list (WHERE expression)?
-    | RETURN gql_return_list
+    : FOR identifier IN expression
+    | LET identifier '=' expression
+    | FILTER expression
+    | (OPTIONAL)? MATCH gql_pattern_list (WHERE expression)?
+    | RETURN (ALL | DISTINCT)? gql_return_list (ORDER BY order_by_clause)? (LIMIT limit_clause)?
     ;
 
 gql_pattern_list: gql_pattern (',' gql_pattern)*;
-gql_pattern: gql_node_pattern (gql_edge_pattern gql_node_pattern)*;
+gql_pattern: (identifier '=')? gql_path_pattern;
+gql_path_pattern: gql_node_pattern (gql_edge_pattern gql_node_pattern)*;
 
-gql_node_pattern: '(' (identifier)? (':' identifier_list)? (gql_properties)? ')';
-gql_edge_pattern: (gql_left_arrow)? '-' '[' (identifier)? (':' identifier_list)? (gql_properties)? ']' '-' (gql_right_arrow)?;
+gql_node_pattern: '(' (identifier)? (':' gql_label_expression)? (gql_properties)? (WHERE expression)? ')';
+gql_edge_pattern: (gql_left_arrow)? '-' '[' (identifier)? (':' gql_label_expression)? (gql_quantifier)? (gql_properties)? (WHERE expression)? ']' '-' (gql_right_arrow)?;
+
+gql_label_expression: identifier ( '|' identifier )*;
+gql_quantifier: '*' | '+' | '{' NUMERIC_LITERAL (',' (NUMERIC_LITERAL)?)? '}';
 
 gql_left_arrow: '<';
 gql_right_arrow: '>';
@@ -258,7 +269,7 @@ datetime_part: YEAR | QUARTER | MONTH | WEEK | DAY | HOUR | MINUTE | SECOND | MI
 
 parameter: '@' identifier;
 
-keyword: SELECT | FROM | WHERE | INSERT | INTO | VALUES | VALUE | UPDATE | SET | DELETE | CREATE | OR | REPLACE | TEMP | TEMPORARY | TABLE | INDEX | VIEW | IF | NOT | EXISTS | ALTER | DROP | ADD | COLUMN | GROUP | BY | ORDER | ASC | DESC | LIMIT | OFFSET | AS | JOIN | ON | USING | ARRAY | STRUCT | INTERLEAVE | IN | PARENT | CASCADE | NO_ACTION | NULL | OPTIONS | MAX | PRIMARY | KEY | UNIQUE | NULL_FILTERED | STORING | AND | INTERVAL | YEAR | QUARTER | MONTH | WEEK | DAY | HOUR | MINUTE | SECOND | MILLISECOND | MICROSECOND | TO | GRAPH_TABLE | MATCH | RETURN | GRAPH_ELEMENT | INNER | LEFT | OUTER | RIGHT | FULL | CROSS | CAST | NEW | CALL | UNNEST | ORDINAL | SAFE_OFFSET | SAFE_ORDINAL | LIKE | BETWEEN | IS | DISTINCT | LABELED | SOURCE | OF | PROPERTY_EXISTS | WITH | CASE | WHEN | THEN | ELSE | END | COALESCE | IFNULL | NULLIF | UNION | INTERSECT | EXCEPT | ALL;
+keyword: SELECT | FROM | WHERE | INSERT | INTO | VALUES | VALUE | UPDATE | SET | DELETE | CREATE | OR | REPLACE | TEMP | TEMPORARY | TABLE | INDEX | VIEW | IF | NOT | EXISTS | ALTER | DROP | ADD | COLUMN | GROUP | BY | ORDER | ASC | DESC | LIMIT | OFFSET | AS | JOIN | ON | USING | ARRAY | STRUCT | INTERLEAVE | IN | PARENT | CASCADE | NO_ACTION | NULL | OPTIONS | MAX | PRIMARY | KEY | UNIQUE | NULL_FILTERED | STORING | AND | INTERVAL | YEAR | QUARTER | MONTH | WEEK | DAY | HOUR | MINUTE | SECOND | MILLISECOND | MICROSECOND | TO | GRAPH_TABLE | MATCH | RETURN | GRAPH_ELEMENT | INNER | LEFT | OUTER | RIGHT | FULL | CROSS | CAST | NEW | CALL | UNNEST | ORDINAL | SAFE_OFFSET | SAFE_ORDINAL | LIKE | BETWEEN | IS | DISTINCT | LABELED | SOURCE | OF | PROPERTY_EXISTS | WITH | CASE | WHEN | THEN | ELSE | END | COALESCE | IFNULL | NULLIF | UNION | INTERSECT | EXCEPT | ALL | GRAPH | NEXT | FOR | FILTER | OPTIONAL | PROPERTY_GRAPH | LET;
 
 // Lexer Rules
 SELECT: [sS][eE][lL][eE][cC][tT];
@@ -341,9 +352,17 @@ MILLISECOND: [mM][iI][lL][lL][iI][sS][eE][cC][oO][nN][dD][sS]?;
 MICROSECOND: [mM][iI][cC][rR][oO][sS][eE][cC][oO][nN][dD][sS]?;
 TO: [tT][oO];
 
+GRAPH: [gG][rR][aA][pP][hH];
+NEXT: [nN][eE][xX][tT];
+FOR: [fF][oO][rR];
+FILTER: [fF][iI][lL][tT][eE][rR];
+OPTIONAL: [oO][pP][tT][iI][oO][nN][aA][lL];
+PROPERTY_GRAPH: [pP][rR][oO][pP][eE][rR][tT][yY] '_' [gG][rR][aA][pP][hH];
+
 GRAPH_TABLE: [gG][rR][aA][pP][hH] '_' [tT][aA][bB][lL][eE];
 MATCH: [mM][aA][tT][cC][hH];
 RETURN: [rR][eE][tT][uU][rR][nN];
+LET: [lL][eE][tT];
 GRAPH_ELEMENT: [gG][rR][aA][pP][hH] '_' [eE][lL][eE][mM][eE][nN][tT];
 
 INNER: [iI][nN][nN][eE][rR];

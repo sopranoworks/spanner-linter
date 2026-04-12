@@ -321,5 +321,140 @@ class SpannerLinterSpec extends Specification {
       }
       ok
     }
+
+    "validate GQL linear segments and enhanced patterns" in {
+      val sqls = Seq(
+        """
+          |SELECT gt.person_id, gt.account_id
+          |FROM GRAPH_TABLE(
+          |  FinGraph,
+          |  MATCH (n:Person)-[e:Owns]->(a:Account)
+          |  NEXT
+          |  MATCH (a)-[:Transfer]->(b:Account)
+          |  RETURN n.id AS person_id, b.id AS account_id
+          |) AS gt
+          |""".stripMargin,
+        """
+          |SELECT gt.name
+          |FROM GRAPH_TABLE(
+          |  FinGraph,
+          |  FOR n IN [1, 2, 3]
+          |  LET x = n * 2
+          |  FILTER x > 2
+          |  MATCH (p:Person {id: x})
+          |  RETURN p.name
+          |) AS gt
+          |""".stripMargin,
+        """
+          |SELECT gt.path
+          |FROM GRAPH_TABLE(
+          |  FinGraph,
+          |  MATCH p = (n:Person)-[:Owns]->(a:Account)
+          |  RETURN p
+          |) AS gt
+          |""".stripMargin,
+        """
+          |SELECT gt.id
+          |FROM GRAPH_TABLE(
+          |  FinGraph,
+          |  MATCH (n:Person|Account)
+          |  RETURN n.id
+          |) AS gt
+          |""".stripMargin,
+        """
+          |SELECT gt.id
+          |FROM GRAPH_TABLE(
+          |  FinGraph,
+          |  MATCH (n:Person)-[:Owns{1,3}]->(a:Account)
+          |  RETURN a.id
+          |) AS gt
+          |""".stripMargin,
+        """
+          |SELECT gt.id
+          |FROM GRAPH_TABLE(
+          |  FinGraph,
+          |  MATCH (n:Person)-[:Owns+]->(a:Account)
+          |  RETURN a.id
+          |) AS gt
+          |""".stripMargin,
+        """
+          |SELECT gt.id
+          |FROM GRAPH_TABLE(
+          |  FinGraph,
+          |  MATCH (n:Person)-[:Owns{1,5}]->(a:Account)
+          |  RETURN a.id
+          |) AS gt
+          |""".stripMargin,
+        """
+          |SELECT gt.id
+          |FROM GRAPH_TABLE(
+          |  FinGraph,
+          |  MATCH (n:Person)-[:Owns]->(a:Account)
+          |  RETURN DISTINCT a.id ORDER BY a.id LIMIT 10
+          |) AS gt
+          |""".stripMargin
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "validate nested WITH and subqueries" in {
+      val sqls = Seq(
+        "SELECT * FROM (WITH t AS (SELECT 1) SELECT * FROM t)",
+        "SELECT ARRAY(WITH t AS (SELECT 1) SELECT * FROM t)",
+        "SELECT VALUE(WITH t AS (SELECT 1) SELECT * FROM t)",
+        "WITH t1 AS (WITH t2 AS (SELECT 1) SELECT * FROM t2) SELECT * FROM t1",
+        "WITH t1 AS (SELECT 1) SELECT * FROM (WITH t2 AS (SELECT 2) SELECT * FROM t2 JOIN t1 ON TRUE)",
+        "SELECT a.b.c[OFFSET(0)].d FROM T",
+        "WITH t AS (SELECT 1) GRAPH FinGraph MATCH (n:Person) RETURN n.id",
+        "GRAPH FinGraph MATCH (n:Person) RETURN n.address.city[OFFSET(0)].zip"
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "validate Interval & Field Access examples from documentation" in {
+      val sqls = Seq(
+        "SELECT STRUCT( STRUCT('Yonge Street' AS street, 'Canada' AS country) AS address).address.country",
+        "SELECT [\"coffee\", \"tea\", \"milk\"] AS item_array, [\"coffee\", \"tea\", \"milk\"][OFFSET(0)] AS item_offset, [\"coffee\", \"tea\", \"milk\"][ORDINAL(1)] AS item_ordinal, [\"coffee\", \"tea\", \"milk\"][SAFE_OFFSET(6)] AS item_safe_offset",
+        "SELECT json_value.class.students[0]['name'] AS first_student FROM UNNEST( [ JSON '{\"class\" : {\"students\" : [{\"name\" : \"Jane\"}]}}' ]) AS json_value",
+        "SELECT DATE \"2021-05-20\" - DATE \"2020-04-19\" AS date_diff",
+        "SELECT INTERVAL '1:2:3' HOUR TO SECOND * 10 AS mul1"
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "validate GQL Linear Query examples" in {
+      val sqls = Seq(
+        "GRAPH FinGraph MATCH (a:Account)-[t:Transfers]->(b:Account) RETURN a.id, b.id",
+        "GRAPH FinGraph MATCH p=(src:Account)-[t1:Transfers]->(mid:Account), q = (mid)-[t2:Transfers]->(dst:Account) LET full_path = p || q RETURN full_path",
+        "GRAPH FinGraph MATCH (n:Person|Account WHERE PROPERTY_EXISTS(n, name)) RETURN n.name",
+        "GRAPH FinGraph FOR n IN [1, 2, 3] NEXT MATCH (p:Person {id: n}) RETURN p.name",
+        "GRAPH FinGraph MATCH (n:Person) FILTER n.age > 20 RETURN n.name"
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "validate Complex Subquery examples from documentation" in {
+      val sqls = Seq(
+        "SELECT username FROM ( WITH result AS (SELECT * FROM NPCs) SELECT * FROM result)",
+        "SELECT 'corba' IN (SELECT username FROM Players) AS result",
+        "SELECT ARRAY(SELECT username FROM NPCs WHERE team = 'red') AS red"
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
   }
 }
