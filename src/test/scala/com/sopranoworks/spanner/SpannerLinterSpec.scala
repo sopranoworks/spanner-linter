@@ -1,0 +1,325 @@
+package com.sopranoworks.spanner
+
+import org.specs2.mutable.Specification
+
+class SpannerLinterSpec extends Specification {
+  "SpannerLinter" should {
+    "validate a simple SELECT" in {
+      val sql = "SELECT * FROM Singers"
+      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+    }
+
+    "validate a complex SELECT with hints and parameters" in {
+      val sql = """
+        |@{FORCE_INDEX=SingerByName}
+        |SELECT SingerId, FirstName, LastName
+        |FROM Singers
+        |WHERE LastName = @lastName AND Active = TRUE
+        |LIMIT 10 OFFSET @offset
+        |""".stripMargin
+      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+    }
+
+    "validate STRUCT and ARRAY constructors" in {
+      val sql = """
+        |SELECT STRUCT<INT64, STRING>(1, 'abc'), ARRAY<STRING>['a', 'b', 'c']
+        |FROM `MyTable`
+        |""".stripMargin
+      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+    }
+
+    "validate DDL statements" in {
+      val sql = """
+        |CREATE TABLE Singers (
+        |  SingerId INT64 NOT NULL,
+        |  FirstName STRING(1024),
+        |  LastName STRING(1024),
+        |  SingerInfo BYTES(MAX),
+        |  BirthDate DATE,
+        |  Tags ARRAY<STRING(MAX)>
+        |) PRIMARY KEY (SingerId);
+        |""".stripMargin
+      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+    }
+
+    "fail on invalid SQL" in {
+      val sql = "SELEC * FROM Singers"
+      SpannerLinter.lint(sql) must throwA[SpannerLinterException]
+    }
+
+    "validate UPDATE with hints" in {
+      val sql = "@{OPTIMIZER_VERSION=1} UPDATE Singers SET FirstName = 'John' WHERE SingerId = 1"
+      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+    }
+
+    "validate INSERT" in {
+      val sql = "INSERT INTO Singers (SingerId, FirstName) VALUES (1, 'John')"
+      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+    }
+    
+    "validate INDEX creation" in {
+      val sql = "CREATE UNIQUE INDEX SingersByFirstName ON Singers(FirstName) STORING (LastName)"
+      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+    }
+
+    "validate various string literal formats" in {
+      val sqls = Seq(
+        "SELECT 'single-quoted'",
+        "SELECT \"double-quoted\"",
+        "SELECT '''triple-single-quoted'''",
+        "SELECT \"\"\"triple-double-quoted\"\"\"",
+        "SELECT r'raw string'",
+        "SELECT R\"raw string\"",
+        "SELECT b'bytes'",
+        "SELECT B\"bytes\"",
+        "SELECT rb'raw bytes'",
+        "SELECT br'''triple raw bytes'''",
+        "SELECT 'escaped \\n \\t \\' \" \\\\'",
+        "SELECT '''multi\nline'''",
+        "SELECT \"\"\"multi\nline\"\"\""
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "validate scientific notation and hex literals" in {
+      val sqls = Seq(
+        "SELECT 123.456e-67",
+        "SELECT .123E+45",
+        "SELECT 0xABC123"
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "validate interval literals" in {
+      val sqls = Seq(
+        "SELECT INTERVAL 1 DAY",
+        "SELECT INTERVAL 1+1 HOUR",
+        "SELECT INTERVAL '1-2' YEAR TO MONTH",
+        "SELECT INTERVAL '01:02:03.456' HOUR TO SECOND"
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "validate typed literals (JSON, DATE, TIMESTAMP)" in {
+      val sqls = Seq(
+        "SELECT JSON '{\"a\": 1}'",
+        "SELECT DATE '2020-01-01'",
+        "SELECT TIMESTAMP '2020-01-01 00:00:00'",
+        "SELECT NUMERIC '123.456'"
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "validate special floating point values (NaN, inf, -infinity)" in {
+      val sqls = Seq(
+        "SELECT nan",
+        "SELECT inf",
+        "SELECT +inf",
+        "SELECT -inf",
+        "SELECT infinity",
+        "SELECT -infinity",
+        "SELECT * FROM T ORDER BY F ASC"
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "validate GRAPH_TABLE and GQL queries" in {
+      val sql = """
+        |SELECT gt.person_id, gt.account_id
+        |FROM GRAPH_TABLE(
+        |  FinGraph,
+        |  MATCH (n:Person)-[e:Owns]->(a:Account)
+        |  WHERE n.name = 'Alex'
+        |  RETURN n.id AS person_id, a.id AS account_id
+        |) AS gt
+        |""".stripMargin
+      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+    }
+
+    "validate Protocol Buffer types and field access" in {
+      val sqls = Seq(
+        "SELECT msg.field FROM T",
+        "SELECT msg.nested.field FROM T",
+        "SELECT msg.(pkg.ext_field).sub_field FROM T",
+        "SELECT msg.array_field[0] FROM T",
+        "SELECT CAST('{}' AS some.package.Message)"
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "validate data type examples from documentation" in {
+      val sqls = Seq(
+        "SELECT [1, 2, 3] AS numbers",
+        "SELECT ['apple', 'pear', 'orange'] AS fruit",
+        "SELECT [true, false, true] AS booleans",
+        "SELECT ARRAY<FLOAT64>[1, 2, 3] AS floats",
+        "SELECT GENERATE_ARRAY(11, 33, 2) AS odds",
+        "SELECT GENERATE_DATE_ARRAY('2017-11-21', '2017-12-31', INTERVAL 1 WEEK) AS date_array",
+        "SELECT (1, 2, 3) AS my_struct",
+        "SELECT STRUCT(1 AS a, 'abc' AS b) AS my_named_struct",
+        "SELECT STRUCT<x INT64, y STRING>(1, 'abc') AS my_typed_struct",
+        "SELECT INTERVAL 1 YEAR",
+        "SELECT INTERVAL 90 MINUTE",
+        "SELECT INTERVAL '2-11' YEAR TO MONTH",
+        "SELECT INTERVAL '8 20 17' MONTH TO HOUR",
+        """
+          |SELECT NEW googlesql.examples.music.Chart {
+          |  rank: 1,
+          |  chart_name: 'best hits'
+          |}
+          |""".stripMargin,
+        "SELECT JSON '{\"name\": \"Alice\", \"age\": 30}'",
+        "SELECT CAST('550e8400-e29b-41d4-a716-446655440000' AS STRING)"
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "validate array literals" in {
+      val sqls = Seq(
+        "SELECT [1, 2, 3]",
+        "SELECT ['a', 'b', 'c']",
+        "SELECT ARRAY[1, 2, 3]",
+        "SELECT ARRAY<INT64>[1, 2, 3]",
+        "SELECT []",
+        "SELECT [[]]",
+        "SELECT ARRAY<ARRAY<INT64>>[[1, 2], [3, 4]]"
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "validate CALL statement (Stored system procedures)" in {
+      val sqls = Seq(
+        "CALL cancel_query('12345')",
+        "CALL sp_generate_optimizer_statistics_package('pkg')",
+        "CALL sp_show_optimizer_statistics_packages()"
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "validate operator precedence and complex expressions" in {
+      val sqls = Seq(
+        "SELECT 1 + 2 * 3",
+        "SELECT (1 + 2) * 3",
+        "SELECT 1 << 2 | 3 & 4",
+        "SELECT 'a' || 'b' LIKE 'ab'",
+        "SELECT 1 BETWEEN 0 AND 2 AND TRUE",
+        "SELECT x IS NOT NULL AND x > 0",
+        "SELECT x IN (1, 2, 3) OR x IN (SELECT id FROM T)",
+        "SELECT arr[OFFSET(0)], arr[SAFE_ORDINAL(1)]",
+        "SELECT NOT x AND y OR z",
+        "SELECT -1 + ~2 * +3",
+        "SELECT x IN UNNEST([1, 2, 3])",
+        "SELECT 1 + 2 << 3",
+        "SELECT 1 << 2 + 3",
+        "SELECT x & y | z ^ w",
+        "SELECT NOT x OR y AND z",
+        "SELECT x + y = z",
+        "SELECT x = y AND z = w",
+        "SELECT x OR y AND NOT z",
+        "SELECT a.b.c[OFFSET(0)](1, 2).d",
+        "SELECT (a + b) * (c - d) / e || f",
+        "SELECT x IS NULL OR x IS NOT TRUE AND y LIKE '%abc%'",
+        "SELECT x BETWEEN 1 AND 10 OR x IN (20, 30) AND NOT y IS FALSE"
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "validate DDL with Proto types" in {
+      val sql = """
+        |CREATE TABLE T (
+        |  Id INT64 NOT NULL,
+        |  Data some.package.Message,
+        |  Status some.package.EnumType
+        |) PRIMARY KEY (Id)
+        |""".stripMargin
+      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+    }
+
+    "validate new comparison and predicate operators" in {
+      val sqls = Seq(
+        "SELECT x IS DISTINCT FROM y",
+        "SELECT x IS NOT DISTINCT FROM y",
+        "SELECT n IS LABELED Person",
+        "SELECT n IS NOT LABELED Person",
+        "SELECT n IS LABELED (Person, Employee)",
+        "SELECT n IS NOT LABELED (Person, Employee)",
+        "SELECT n IS SOURCE OF e",
+        "SELECT n IS NOT SOURCE OF e",
+        "SELECT n PROPERTY_EXISTS name",
+        "SELECT n.id IS DISTINCT FROM 100",
+        "SELECT n IS LABELED Person AND n PROPERTY_EXISTS name"
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "validate Scalar WITH and Conditional Expressions" in {
+      val sqls = Seq(
+        "SELECT WITH(x AS 1, x + 1)",
+        "SELECT WITH(x AS 1, y AS 2, x + y)",
+        "SELECT CASE WHEN x > 0 THEN 'pos' ELSE 'neg' END",
+        "SELECT CASE x WHEN 1 THEN 'one' WHEN 2 THEN 'two' ELSE 'other' END",
+        "SELECT IF(x > 0, 'a', 'b')",
+        "SELECT COALESCE(x, y, z)",
+        "SELECT IFNULL(x, 0)",
+        "SELECT NULLIF(x, y)",
+        "SELECT WITH(a AS 10, b AS 20, CASE WHEN a > b THEN a ELSE b END)"
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "validate Subqueries and Statement-level WITH (CTE)" in {
+      val sqls = Seq(
+        "SELECT (SELECT 1)",
+        "SELECT * FROM Singers WHERE EXISTS(SELECT 1 FROM Albums WHERE Albums.SingerId = Singers.SingerId)",
+        "SELECT ARRAY(SELECT 1 UNION ALL SELECT 2)",
+        "SELECT VALUE(SELECT 1)",
+        "WITH t AS (SELECT 1) SELECT * FROM t",
+        "WITH t1 AS (SELECT 1), t2 AS (SELECT 2) SELECT * FROM t1 JOIN t2 ON TRUE",
+        "WITH t AS (SELECT 1) INSERT INTO Singers (SingerId) SELECT * FROM t",
+        "WITH t AS (SELECT 1) UPDATE Singers SET FirstName = 'John' WHERE SingerId IN (SELECT * FROM t)",
+        "WITH t AS (SELECT 1) DELETE FROM Singers WHERE SingerId IN (SELECT * FROM t)",
+        "WITH t AS (SELECT 1) CALL some_proc((SELECT * FROM t))"
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+  }
+}
