@@ -199,6 +199,12 @@ class SpannerLinterSpec extends Specification {
           |  chart_name: 'best hits'
           |}
           |""".stripMargin,
+        """
+          |SELECT NEW googlesql.examples.music.Album (
+          |  'The Goldberg Variations' AS album_name,
+          |  ['Aria', 'Var. 1'] AS song
+          |)
+          |""".stripMargin,
         "SELECT JSON '{\"name\": \"Alice\", \"age\": 30}'",
         "SELECT CAST('550e8400-e29b-41d4-a716-446655440000' AS STRING)"
       )
@@ -463,6 +469,47 @@ class SpannerLinterSpec extends Specification {
         "SELECT username FROM ( WITH result AS (SELECT * FROM NPCs) SELECT * FROM result)",
         "SELECT 'corba' IN (SELECT username FROM Players) AS result",
         "SELECT ARRAY(SELECT username FROM NPCs WHERE team = 'red') AS red"
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "validate refactored SELECT and wildcard rules" in {
+      val sqls = Seq(
+        "SELECT AS STRUCT 1 AS a, 2 AS b",
+        "SELECT AS VALUE STRUCT(1 AS a, 2 AS b)",
+        "SELECT * EXCEPT (a, b) FROM T",
+        "SELECT * REPLACE (a + 1 AS a, b * 2 AS b) FROM T",
+        "SELECT * EXCEPT (a) REPLACE (b + 1 AS b) FROM T",
+        "SELECT t.* FROM T AS t",
+        "SELECT t.* EXCEPT (a) FROM T AS t",
+        "SELECT t.* REPLACE (a + 1 AS a) FROM T AS t",
+        "SELECT t.* EXCEPT (a) REPLACE (b + 1 AS b) FROM T AS t",
+        "SELECT a.b.* FROM T",
+        "SELECT a.b.* EXCEPT (c) FROM T",
+        "SELECT AS STRUCT * FROM T",
+        "SELECT a b FROM T",
+        "SELECT a AS b FROM T"
+      )
+      sqls.foreach { sql =>
+        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "validate advanced query syntax from documentation" in {
+      val sqls = Seq(
+        "SELECT * EXCEPT (order_id) FROM orders",
+        "SELECT * REPLACE (quantity/2 AS quantity) FROM orders",
+        "SELECT Roster.LastName, TeamMascot.Mascot FROM Roster JOIN TeamMascot ON Roster.SchoolID = TeamMascot.SchoolID",
+        "SELECT * FROM UNNEST ([10,20,30]) as numbers WITH OFFSET",
+        "SELECT MessageId FROM Messages TABLESAMPLE RESERVOIR (100 ROWS)",
+        "SELECT AS STRUCT 1 x, 2, 3",
+        "SELECT AS VALUE STRUCT(1 AS x, 2, 3)",
+        "SELECT l.location.* FROM locations l",
+        "SELECT proto_value FROM UNNEST( ARRAY<googlesql.examples.music.Album>[ NEW googlesql.examples.music.Album ( 'The Goldberg Variations' AS album_name, ['Aria', 'Var. 1'] AS song ) ] ) AS proto_value"
       )
       sqls.foreach { sql =>
         SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])

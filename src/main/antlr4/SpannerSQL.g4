@@ -36,7 +36,7 @@ query_primary
     ;
 
 query_specification
-    : (hint)? SELECT (ALL | DISTINCT)? select_list (FROM from_clause)? (WHERE where_clause)? 
+    : (hint)? SELECT (ALL | DISTINCT)? (AS (STRUCT | VALUE))? select_list (FROM from_clause)? (WHERE where_clause)? 
       (GROUP BY group_by_clause)?
     ;
 
@@ -70,17 +70,32 @@ drop_statement
 call_statement: CALL qualified_name '(' (expression_list)? ')';
 
 // Core components
-select_list: '*' | select_item (',' select_item)*;
-select_item: expression (AS identifier)?;
+select_list: select_item (',' select_item)*;
+
+select_item
+    : '*' (wildcard_modifier)?
+    | expression '.' '*' (wildcard_modifier)?
+    | expression (AS? identifier)?
+    ;
+
+wildcard_modifier
+    : EXCEPT '(' identifier_list ')' (REPLACE '(' replace_item_list ')')?
+    | REPLACE '(' replace_item_list ')'
+    ;
+
+replace_item_list: replace_item (',' replace_item)*;
+replace_item: expression (AS)? identifier;
 
 from_clause: from_item (',' from_item)*;
-from_item: table_source (AS identifier)? (join_clause)*;
+from_item: table_source (join_clause)*;
 
 table_source
-    : table_name
-    | graph_table_operator
-    | UNNEST '(' expression ')'
-    | '(' select_statement ')'
+    : (table_name | graph_table_operator | '(' select_statement ')') (AS? identifier)? tablesample_clause?
+    | UNNEST '(' expression ')' (AS? identifier)? (WITH OFFSET (AS? identifier)?)?
+    ;
+
+tablesample_clause
+    : TABLESAMPLE (RESERVOIR | BERNOULLI) '(' expression (PERCENT | ROWS)? ')'
     ;
 
 graph_table_operator: GRAPH_TABLE '(' identifier ',' gql_query ')';
@@ -216,9 +231,16 @@ case_expression: CASE (expression)? (when_clause)+ (else_clause)? END;
 when_clause: WHEN expression THEN expression;
 else_clause: ELSE expression;
 
-proto_constructor: NEW qualified_name '{' (proto_field_init_list)? '}';
+proto_constructor
+    : NEW qualified_name '{' (proto_field_init_list)? '}'
+    | NEW qualified_name '(' (proto_field_arg_list)? ')'
+    ;
+
 proto_field_init_list: proto_field_init (',' proto_field_init)*;
 proto_field_init: identifier ':' expression;
+
+proto_field_arg_list: proto_field_arg (',' proto_field_arg)*;
+proto_field_arg: expression AS identifier;
 
 cast_expression: CAST '(' expression AS column_type ')';
 
@@ -269,7 +291,7 @@ datetime_part: YEAR | QUARTER | MONTH | WEEK | DAY | HOUR | MINUTE | SECOND | MI
 
 parameter: '@' identifier;
 
-keyword: SELECT | FROM | WHERE | INSERT | INTO | VALUES | VALUE | UPDATE | SET | DELETE | CREATE | OR | REPLACE | TEMP | TEMPORARY | TABLE | INDEX | VIEW | IF | NOT | EXISTS | ALTER | DROP | ADD | COLUMN | GROUP | BY | ORDER | ASC | DESC | LIMIT | OFFSET | AS | JOIN | ON | USING | ARRAY | STRUCT | INTERLEAVE | IN | PARENT | CASCADE | NO_ACTION | NULL | OPTIONS | MAX | PRIMARY | KEY | UNIQUE | NULL_FILTERED | STORING | AND | INTERVAL | YEAR | QUARTER | MONTH | WEEK | DAY | HOUR | MINUTE | SECOND | MILLISECOND | MICROSECOND | TO | GRAPH_TABLE | MATCH | RETURN | GRAPH_ELEMENT | INNER | LEFT | OUTER | RIGHT | FULL | CROSS | CAST | NEW | CALL | UNNEST | ORDINAL | SAFE_OFFSET | SAFE_ORDINAL | LIKE | BETWEEN | IS | DISTINCT | LABELED | SOURCE | OF | PROPERTY_EXISTS | WITH | CASE | WHEN | THEN | ELSE | END | COALESCE | IFNULL | NULLIF | UNION | INTERSECT | EXCEPT | ALL | GRAPH | NEXT | FOR | FILTER | OPTIONAL | PROPERTY_GRAPH | LET;
+keyword: SELECT | FROM | WHERE | INSERT | INTO | VALUES | VALUE | UPDATE | SET | DELETE | CREATE | OR | REPLACE | TEMP | TEMPORARY | TABLE | INDEX | VIEW | IF | NOT | EXISTS | ALTER | DROP | ADD | COLUMN | GROUP | BY | ORDER | ASC | DESC | LIMIT | OFFSET | AS | JOIN | ON | USING | ARRAY | STRUCT | INTERLEAVE | IN | PARENT | CASCADE | NO_ACTION | NULL | OPTIONS | MAX | PRIMARY | KEY | UNIQUE | NULL_FILTERED | STORING | AND | INTERVAL | YEAR | QUARTER | MONTH | WEEK | DAY | HOUR | MINUTE | SECOND | MILLISECOND | MICROSECOND | TO | GRAPH_TABLE | MATCH | RETURN | GRAPH_ELEMENT | INNER | LEFT | OUTER | RIGHT | FULL | CROSS | CAST | NEW | CALL | UNNEST | ORDINAL | SAFE_OFFSET | SAFE_ORDINAL | LIKE | BETWEEN | IS | DISTINCT | LABELED | SOURCE | OF | PROPERTY_EXISTS | WITH | CASE | WHEN | THEN | ELSE | END | COALESCE | IFNULL | NULLIF | UNION | INTERSECT | EXCEPT | ALL | GRAPH | NEXT | FOR | FILTER | OPTIONAL | PROPERTY_GRAPH | LET | TABLESAMPLE | RESERVOIR | BERNOULLI | PERCENT | ROWS;
 
 // Lexer Rules
 SELECT: [sS][eE][lL][eE][cC][tT];
@@ -323,6 +345,11 @@ KEY: [kK][eE][yY];
 UNIQUE: [uU][nN][iI][qQ][uU][eE];
 NULL_FILTERED: [nN][uU][lL][lL] [ \t\r\n]+ [fF][iI][lL][tT][eE][rR][eE][dD];
 STORING: [sS][tT][oO][rR][iI][nN][gG];
+TABLESAMPLE: [tT][aA][bB][lL][eE][sS][aA][mM][pP][lL][eE];
+RESERVOIR: [rR][eE][sS][eE][rR][vV][oO][iI][rR];
+BERNOULLI: [bB][eE][rR][nN][oO][uU][lL][lL][iI];
+PERCENT: [pP][eE][rR][cC][eE][nN][tT];
+ROWS: [rR][oO][wW][sS];
 
 UNION: [uU][nN][iI][oO][nN];
 INTERSECT: [iI][nN][tT][eE][rR][sS][eE][cC][tT];
