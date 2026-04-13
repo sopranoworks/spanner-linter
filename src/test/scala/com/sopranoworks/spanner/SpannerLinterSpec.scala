@@ -549,5 +549,25 @@ class SpannerLinterSpec extends Specification {
       }
       ok
     }
+
+    "validate Unicode escapes in backtick identifiers" in {
+      val sql = "SELECT `col\\u0020name` FROM T"
+      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+    }
+
+    "validate scoped hints and various placements" in {
+      val sql = """
+        |SELECT @{spanner.optimizer_version=1} *
+        |FROM @{FORCE_INDEX=Index} MyTable
+        |JOIN @{JOIN_METHOD=HASH_JOIN} Other ON TRUE
+        |GROUP BY @{HINT=1} Col1
+        |""".stripMargin
+      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+    }
+
+    "fail on Unicode escapes in byte literals" in {
+      val sql = "SELECT b'\\u0041'"
+      SpannerLinter.lint(sql) must throwA[SpannerLinterException]
+    }
   }
 }

@@ -36,7 +36,7 @@ query_primary
     ;
 
 query_specification
-    : (hint)? SELECT (ALL | DISTINCT)? (AS (STRUCT | VALUE))? select_list (FROM from_clause)? (WHERE where_clause)? 
+    : (hint)? SELECT (ALL | DISTINCT)? (AS (STRUCT | VALUE))? (hint)? select_list (FROM from_clause)? (WHERE where_clause)? 
       (GROUP BY group_by_clause)?
     ;
 
@@ -90,7 +90,7 @@ from_clause: from_item (',' from_item)*;
 from_item: table_source (join_clause)*;
 
 table_source
-    : (table_name | graph_table_operator | '(' select_statement ')') (AS? identifier)? tablesample_clause?
+    : (hint)? (table_name | graph_table_operator | '(' select_statement ')') (AS? identifier)? tablesample_clause?
     | UNNEST '(' expression ')' (AS? identifier)? (WITH OFFSET (AS? identifier)?)?
     ;
 
@@ -128,12 +128,12 @@ gql_property_item: identifier ':' expression;
 gql_return_list: gql_return_item (',' gql_return_item)*;
 gql_return_item: expression (AS identifier)?;
 
-join_clause: (join_type)? JOIN table_source (ON expression | USING '(' identifier_list ')')?;
+join_clause: (hint)? (join_type)? JOIN table_source (ON expression | USING '(' identifier_list ')')?;
 join_type: INNER | LEFT (OUTER)? | RIGHT (OUTER)? | FULL (OUTER)? | CROSS;
 
 where_clause: expression;
 
-group_by_clause: expression (',' expression)*;
+group_by_clause: (hint)? expression (',' expression)*;
 
 order_by_clause: order_by_item (',' order_by_item)*;
 order_by_item: expression (ASC | DESC)?;
@@ -261,7 +261,7 @@ struct_field_expr: expression (AS identifier)?;
 array_constructor: (ARRAY ( '<' column_type '>' )?)? '[' (expression_list)? ']';
 
 hint: '@{' hint_item (',' hint_item)* '}';
-hint_item: identifier '=' (identifier | literal);
+hint_item: (identifier '.')? identifier '=' (identifier | literal);
 
 table_name: qualified_name;
 
@@ -269,7 +269,9 @@ identifier: IDENTIFIER | BACKTICK_IDENTIFIER | keyword;
 
 literal
     : STRING_LITERAL 
-    | BYTES_LITERAL 
+    | RAW_STRING_LITERAL
+    | BYTES_LITERAL
+    | RAW_BYTES_LITERAL
     | NUMERIC_LITERAL 
     | BOOLEAN_LITERAL 
     | null_literal 
@@ -280,11 +282,11 @@ literal
 
 null_literal: NULL;
 
-typed_literal: (JSON | DATE | TIMESTAMP | NUMERIC) STRING_LITERAL;
+typed_literal: (JSON | DATE | TIMESTAMP | NUMERIC) (STRING_LITERAL | RAW_STRING_LITERAL);
 
 interval_literal
     : INTERVAL (expression) datetime_part
-    | INTERVAL (STRING_LITERAL) datetime_part TO datetime_part
+    | INTERVAL (STRING_LITERAL | RAW_STRING_LITERAL) datetime_part TO datetime_part
     ;
 
 datetime_part: YEAR | QUARTER | MONTH | WEEK | DAY | HOUR | MINUTE | SECOND | MILLISECOND | MICROSECOND;
@@ -434,24 +436,48 @@ FLOAT_SPECIAL
 
 BOOLEAN_LITERAL: [tT][rR][uU][eE] | [fF][aA][lL][sS][eE];
 
+fragment HEX_DIGIT: [0-9a-fA-F];
+fragment ESC_CHAR: [abfnrtv\\?"'`];
+fragment ESC_OCTAL: [0-7] [0-7] [0-7];
+fragment ESC_HEX: [xX] HEX_DIGIT HEX_DIGIT;
+fragment ESC_UNICODE: 'u' HEX_DIGIT HEX_DIGIT HEX_DIGIT HEX_DIGIT | 'U' HEX_DIGIT HEX_DIGIT HEX_DIGIT HEX_DIGIT HEX_DIGIT HEX_DIGIT HEX_DIGIT HEX_DIGIT;
+
+fragment ESC_SEQ: '\\' (ESC_CHAR | ESC_OCTAL | ESC_HEX);
+fragment U_ESC_SEQ: '\\' ESC_UNICODE;
+
 IDENTIFIER: [a-zA-Z_][a-zA-Z0-9_]*;
 
-BACKTICK_IDENTIFIER: '`' ( '\\' . | ~['`\\\r\n] )* '`';
+BACKTICK_IDENTIFIER: '`' ( ESC_SEQ | U_ESC_SEQ | ~[`\\\r\n] )* '`';
 
 STRING_LITERAL
-    : [rR]? ( '\'' ( '\\' . | ~['\\\r\n] )* '\''
-            | '"' ( '\\' . | ~["\\\r\n] )* '"'
-            | '\'\'\'' ( '\\' . | ~['\\] | '\'' ~['\\] | '\'\' ' ~['\\] )*? '\'\'\''
-            | '"""' ( '\\' . | ~["\\] | '"' ~["\\] | '""' ~["\\] )*? '"""'
-            )
+    : '\'' ( ESC_SEQ | U_ESC_SEQ | ~['\\\r\n] )* '\''
+    | '"' ( ESC_SEQ | U_ESC_SEQ | ~["\\\r\n] )* '"'
+    | '\'\'\'' ( ESC_SEQ | U_ESC_SEQ | ~['\\] | '\'' ~['\\] | '\'\'' ~['\\] )*? '\'\'\''
+    | '"""' ( ESC_SEQ | U_ESC_SEQ | ~["\\] | '"' ~["\\] | '""' ~["\\] )*? '"""'
+    ;
+
+RAW_STRING_LITERAL
+    : [rR] ( '\'' ( ~['\r\n] )* '\'' 
+           | '"' ( ~["\r\n] )* '"' 
+           | '\'\'\'' ( ~['] | '\'' ~['] | '\'\'' ~['] )*? '\'\'\'' 
+           | '"""' ( ~["] | '"' ~["] | '""' ~["] )*? '"""' 
+           )
     ;
 
 BYTES_LITERAL
-    : ( [bB] [rR]? | [rR] [bB] ) 
-            ( '\'' ( '\\' . | ~['\\\r\n] )* '\''
-            | '"' ( '\\' . | ~["\\\r\n] )* '"'
-            | '\'\'\'' ( '\\' . | ~['\\] | '\'' ~['\\] | '\'\' ' ~['\\] )*? '\'\'\''
-            | '"""' ( '\\' . | ~["\\] | '"' ~["\\] | '""' ~["\\] )*? '"""'
+    : [bB] ( '\'' ( ESC_SEQ | ~['\\\r\n] )* '\''
+           | '"' ( ESC_SEQ | ~["\\\r\n] )* '"'
+           | '\'\'\'' ( ESC_SEQ | ~['\\] | '\'' ~['\\] | '\'\'' ~['\\] )*? '\'\'\''
+           | '"""' ( ESC_SEQ | ~["\\] | '"' ~["\\] | '""' ~["\\] )*? '"""'
+           )
+    ;
+
+RAW_BYTES_LITERAL
+    : ( [bB] [rR] | [rR] [bB] ) 
+            ( '\'' ( ~['\r\n] )* '\''
+            | '"' ( ~["\r\n] )* '"'
+            | '\'\'\'' ( ~['] | '\'' ~['] | '\'\'' ~['] )*? '\'\'\''
+            | '"""' ( ~["] | '"' ~["] | '""' ~["] )*? '"""'
             )
     ;
 
