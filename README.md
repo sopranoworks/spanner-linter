@@ -40,7 +40,7 @@ class SqlValidationSpec extends Specification {
         |LIMIT 10
         |""".stripMargin
 
-      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
     }
   }
 }

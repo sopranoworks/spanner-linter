@@ -6,7 +6,7 @@ class SpannerLinterSpec extends Specification {
   "SpannerLinter" should {
     "validate a simple SELECT" in {
       val sql = "SELECT * FROM Singers"
-      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
     }
 
     "validate a complex SELECT with hints and parameters" in {
@@ -17,7 +17,7 @@ class SpannerLinterSpec extends Specification {
         |WHERE LastName = @lastName AND Active = TRUE
         |LIMIT 10 OFFSET @offset
         |""".stripMargin
-      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
     }
 
     "validate STRUCT and ARRAY constructors" in {
@@ -25,7 +25,7 @@ class SpannerLinterSpec extends Specification {
         |SELECT STRUCT<INT64, STRING>(1, 'abc'), ARRAY<STRING>['a', 'b', 'c']
         |FROM `MyTable`
         |""".stripMargin
-      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
     }
 
     "validate DDL statements" in {
@@ -39,13 +39,13 @@ class SpannerLinterSpec extends Specification {
         |  Tags ARRAY<STRING(MAX)>
         |) PRIMARY KEY (SingerId);
         |""".stripMargin
-      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
     }
 
     "fail on invalid SQL" in {
       val sql = "SELEC * FROM Singers"
       try {
-        SpannerLinter.lint(sql)
+        SpannerLinter.check(sql)
         failure("Should have thrown SpannerLinterException")
       } catch {
         case e: SpannerLinterException =>
@@ -62,17 +62,17 @@ class SpannerLinterSpec extends Specification {
 
     "validate UPDATE with hints" in {
       val sql = "@{OPTIMIZER_VERSION=1} UPDATE Singers SET FirstName = 'John' WHERE SingerId = 1"
-      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
     }
 
     "validate INSERT" in {
       val sql = "INSERT INTO Singers (SingerId, FirstName) VALUES (1, 'John')"
-      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
     }
     
     "validate INDEX creation" in {
       val sql = "CREATE UNIQUE INDEX SingersByFirstName ON Singers(FirstName) STORING (LastName)"
-      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
     }
 
     "validate various string literal formats" in {
@@ -92,7 +92,7 @@ class SpannerLinterSpec extends Specification {
         "SELECT \"\"\"multi\nline\"\"\""
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -104,7 +104,7 @@ class SpannerLinterSpec extends Specification {
         "SELECT 0xABC123"
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -117,7 +117,7 @@ class SpannerLinterSpec extends Specification {
         "SELECT INTERVAL '01:02:03.456' HOUR TO SECOND"
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -130,7 +130,7 @@ class SpannerLinterSpec extends Specification {
         "SELECT NUMERIC '123.456'"
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -146,7 +146,7 @@ class SpannerLinterSpec extends Specification {
         "SELECT * FROM T ORDER BY F ASC"
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -161,7 +161,7 @@ class SpannerLinterSpec extends Specification {
         |  RETURN n.id AS person_id, a.id AS account_id
         |) AS gt
         |""".stripMargin
-      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
     }
 
     "validate Protocol Buffer types and field access" in {
@@ -173,7 +173,7 @@ class SpannerLinterSpec extends Specification {
         "SELECT CAST('{}' AS some.package.Message)"
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -209,7 +209,7 @@ class SpannerLinterSpec extends Specification {
         "SELECT CAST('550e8400-e29b-41d4-a716-446655440000' AS STRING)"
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -225,7 +225,7 @@ class SpannerLinterSpec extends Specification {
         "SELECT ARRAY<ARRAY<INT64>>[[1, 2], [3, 4]]"
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -237,7 +237,7 @@ class SpannerLinterSpec extends Specification {
         "CALL sp_show_optimizer_statistics_packages()"
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -268,7 +268,7 @@ class SpannerLinterSpec extends Specification {
         "SELECT x BETWEEN 1 AND 10 OR x IN (20, 30) AND NOT y IS FALSE"
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -281,7 +281,7 @@ class SpannerLinterSpec extends Specification {
         |  Status some.package.EnumType
         |) PRIMARY KEY (Id)
         |""".stripMargin
-      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
     }
 
     "validate new comparison and predicate operators" in {
@@ -299,7 +299,7 @@ class SpannerLinterSpec extends Specification {
         "SELECT n IS LABELED Person AND n PROPERTY_EXISTS name"
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -317,7 +317,7 @@ class SpannerLinterSpec extends Specification {
         "SELECT WITH(a AS 10, b AS 20, CASE WHEN a > b THEN a ELSE b END)"
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -336,7 +336,7 @@ class SpannerLinterSpec extends Specification {
         "WITH t AS (SELECT 1) CALL some_proc((SELECT * FROM t))"
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -414,7 +414,7 @@ class SpannerLinterSpec extends Specification {
           |""".stripMargin
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -431,7 +431,7 @@ class SpannerLinterSpec extends Specification {
         "GRAPH FinGraph MATCH (n:Person) RETURN n.address.city[OFFSET(0)].zip"
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -445,7 +445,7 @@ class SpannerLinterSpec extends Specification {
         "SELECT INTERVAL '1:2:3' HOUR TO SECOND * 10 AS mul1"
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -459,7 +459,7 @@ class SpannerLinterSpec extends Specification {
         "GRAPH FinGraph MATCH (n:Person) FILTER n.age > 20 RETURN n.name"
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -471,7 +471,7 @@ class SpannerLinterSpec extends Specification {
         "SELECT ARRAY(SELECT username FROM NPCs WHERE team = 'red') AS red"
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -494,7 +494,7 @@ class SpannerLinterSpec extends Specification {
         "SELECT a AS b FROM T"
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -512,7 +512,7 @@ class SpannerLinterSpec extends Specification {
         "SELECT proto_value FROM UNNEST( ARRAY<googlesql.examples.music.Album>[ NEW googlesql.examples.music.Album ( 'The Goldberg Variations' AS album_name, ['Aria', 'Var. 1'] AS song ) ] ) AS proto_value"
       )
       sqls.foreach { sql =>
-        SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+        SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
       }
       ok
     }
@@ -520,16 +520,20 @@ class SpannerLinterSpec extends Specification {
     "provide detailed error information in the exception" in {
       val sql = "SELEC * FROM T"
       try {
-        SpannerLinter.lint(sql)
+        SpannerLinter.check(sql)
         failure("Should have thrown SpannerLinterException")
       } catch {
         case e: SpannerLinterException =>
           e.line must_== 1
           e.column must_== 0
           e.offendingToken must beSome("SELEC")
-          e.getMessage must contain("SELEC * FROM T")
-          e.getMessage must contain("^")
-          e.getMessage must contain("Expected one of")
+          // Check visual report
+          val msg = e.getMessage
+          msg must contain("SELEC * FROM T")
+          msg must contain("^")
+          msg must contain("Expected one of")
+          // Verify no class name in toString
+          e.toString must not(contain("SpannerLinterException"))
       }
       ok
     }
@@ -540,7 +544,7 @@ class SpannerLinterSpec extends Specification {
                   |  (SELECT 1)
                   |WHERE x IS LABELED""".stripMargin
       try {
-        SpannerLinter.lint(sql)
+        SpannerLinter.check(sql)
         failure("Should have thrown SpannerLinterException")
       } catch {
         case e: SpannerLinterException =>
@@ -550,9 +554,32 @@ class SpannerLinterSpec extends Specification {
       ok
     }
 
+    "handle very long lines by windowing the error context" in {
+      val longSql = "SELECT " + "a, " * 500 + "d9ca38e @"
+      try {
+        SpannerLinter.check(longSql)
+        failure("Should have thrown SpannerLinterException")
+      } catch {
+        case e: SpannerLinterException =>
+          val msg = e.getMessage
+          msg must contain("...")
+          msg must contain("d9ca38e")
+          msg must contain("^")
+          // Ensure the pointer is correctly aligned within the window
+          val lines = msg.split("\n")
+          val contextLine = lines(1)
+          val pointerLine = lines(2)
+          // Find the last index of @ in the context line
+          val charIdx = contextLine.indexOf("@")
+          charIdx must be_>=(0)
+          pointerLine.indexOf("^") must_== charIdx
+      }
+      ok
+    }
+
     "validate Unicode escapes in backtick identifiers" in {
       val sql = "SELECT `col\\u0020name` FROM T"
-      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
     }
 
     "validate scoped hints and various placements" in {
@@ -562,12 +589,12 @@ class SpannerLinterSpec extends Specification {
         |JOIN @{JOIN_METHOD=HASH_JOIN} Other ON TRUE
         |GROUP BY @{HINT=1} Col1
         |""".stripMargin
-      SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      SpannerLinter.check(sql) must not(throwA[SpannerLinterException])
     }
 
     "fail on Unicode escapes in byte literals" in {
       val sql = "SELECT b'\\u0041'"
-      SpannerLinter.lint(sql) must throwA[SpannerLinterException]
+      SpannerLinter.check(sql) must throwA[SpannerLinterException]
     }
   }
 }

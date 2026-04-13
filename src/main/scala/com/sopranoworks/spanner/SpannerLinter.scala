@@ -13,15 +13,41 @@ case class SpannerLinterException(
   fullSql: String
 ) extends RuntimeException(message) {
   
+  // Suppress stack trace to keep the output clean
+  override def fillInStackTrace(): Throwable = this
+
+  // Prevent class name prefix in output
+  override def toString: String = getMessage
+
   override def getMessage: String = {
     val lines = fullSql.split("\n")
-    val contextLine = if (line > 0 && line <= lines.length) lines(line - 1) else ""
-    val pointer = " " * column + "^"
+    val visualReport = if (line > 0 && line <= lines.length) {
+      val rawLine = lines(line - 1)
+      
+      // Window the line if it's too long
+      val windowSize = 80
+      val halfWindow = windowSize / 2
+      val (displayLine, pointerPos, prefix) = if (rawLine.length > windowSize) {
+        val start = Math.max(0, column - halfWindow)
+        val end = Math.min(rawLine.length, start + windowSize)
+        val actualStart = if (end == rawLine.length) Math.max(0, rawLine.length - windowSize) else start
+        
+        val snippet = rawLine.substring(actualStart, Math.min(rawLine.length, actualStart + windowSize))
+        val p = column - actualStart
+        val pre = if (actualStart > 0) "..." else ""
+        val suf = if (actualStart + windowSize < rawLine.length) "..." else ""
+        (pre + snippet + suf, p + pre.length, pre)
+      } else {
+        (rawLine, column, "")
+      }
+      
+      val pointer = " " * pointerPos + "^"
+      s"\n$displayLine\n$pointer"
+    } else ""
+
     val expectedMsg = if (expectedTokens.nonEmpty) s"\nExpected one of: ${expectedTokens.mkString(", ")}" else ""
     
-    s"""Syntax error at line $line, column $column: $message
-       |$contextLine
-       |$pointer$expectedMsg""".stripMargin
+    s"Syntax error at line $line, column $column: $message$visualReport$expectedMsg"
   }
 }
 
@@ -29,7 +55,7 @@ object SpannerLinter {
   /**
    * Parses the given SQL string and throws SpannerLinterException if there are syntax errors.
    */
-  def lint(sql: String): Unit = {
+  def check(sql: String): Unit = {
     val charStream = CharStreams.fromString(sql)
     val lexer = new SpannerSQLLexer(charStream)
     val tokens = new CommonTokenStream(lexer)
