@@ -46,6 +46,28 @@ class SqlValidationSpec extends Specification {
 }
 ```
 
+## Detailed Error Reporting
+
+When a syntax error occurs, the `SpannerLinterException` provides a structured and visual report to help you quickly identify and fix the issue.
+
+### Example Output
+
+If you provide an invalid SQL like `SELEC * FROM Singers`, the exception message will look like this:
+
+```text
+Syntax error at line 1, column 0: mismatched input 'SELEC' expecting {<EOF>, ';', '@{', SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, GRAPH, WITH}
+SELEC * FROM Singers
+^
+Expected one of: <EOF>, ';', '@{', SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, GRAPH, WITH
+```
+
+The exception also contains structured fields for programmatic access:
+- `line`: 1-based line number.
+- `column`: 0-based column number.
+- `offendingToken`: The exact text that caused the error (e.g., `Some("SELEC")`).
+- `expectedTokens`: A set of human-readable names for expected tokens.
+- `fullSql`: The original SQL string.
+
 ## Supported Features
 
 This linter implements a high-fidelity ANTLR4 grammar for Spanner's GoogleSQL dialect, including:

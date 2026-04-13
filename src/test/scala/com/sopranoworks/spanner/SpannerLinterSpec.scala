@@ -44,7 +44,20 @@ class SpannerLinterSpec extends Specification {
 
     "fail on invalid SQL" in {
       val sql = "SELEC * FROM Singers"
-      SpannerLinter.lint(sql) must throwA[SpannerLinterException]
+      try {
+        SpannerLinter.lint(sql)
+        failure("Should have thrown SpannerLinterException")
+      } catch {
+        case e: SpannerLinterException =>
+          e.offendingToken must beSome("SELEC")
+          e.line must_== 1
+          // The exact expected tokens might vary, but it should not be empty for a parser error
+          // Actually "SELEC" might be caught by the lexer if it doesn't match any token,
+          // but here it probably matches an identifier.
+          // If it's a parser error, expectedTokens should be populated.
+          e.expectedTokens must not be empty
+      }
+      ok
     }
 
     "validate UPDATE with hints" in {
@@ -453,6 +466,39 @@ class SpannerLinterSpec extends Specification {
       )
       sqls.foreach { sql =>
         SpannerLinter.lint(sql) must not(throwA[SpannerLinterException])
+      }
+      ok
+    }
+
+    "provide detailed error information in the exception" in {
+      val sql = "SELEC * FROM T"
+      try {
+        SpannerLinter.lint(sql)
+        failure("Should have thrown SpannerLinterException")
+      } catch {
+        case e: SpannerLinterException =>
+          e.line must_== 1
+          e.column must_== 0
+          e.offendingToken must beSome("SELEC")
+          e.getMessage must contain("SELEC * FROM T")
+          e.getMessage must contain("^")
+          e.getMessage must contain("Expected one of")
+      }
+      ok
+    }
+
+    "handle multi-line errors correctly" in {
+      val sql = """SELECT *
+                  |FROM
+                  |  (SELECT 1)
+                  |WHERE x IS LABELED""".stripMargin
+      try {
+        SpannerLinter.lint(sql)
+        failure("Should have thrown SpannerLinterException")
+      } catch {
+        case e: SpannerLinterException =>
+          e.line must_== 4
+          e.getMessage must contain("WHERE x IS LABELED")
       }
       ok
     }
